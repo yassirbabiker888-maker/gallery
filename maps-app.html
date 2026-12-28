@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>خريطتي</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700&display=swap">
+<style>
+:root{color-scheme:light;--bg:#fff;--ink:#12262b;--line:#cfdcdd;--accent:#00716b;--on:#fff}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#13242a;--ink:#e8f1f1;--line:#31474e;--accent:#4cc9bd;--on:#06201e}}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{display:flex;flex-direction:column;font-family:Tajawal,system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;gap:8px;padding:calc(10px + env(safe-area-inset-top,0px)) 10px 10px}
+input,button{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10px 12px;background:var(--bg);color:var(--ink)}
+input{flex:1;min-width:0}
+button{cursor:pointer}
+.main{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:700}
+:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
+#map{flex:1;min-height:0}
+section{max-height:34%;overflow:auto;padding:10px 10px calc(10px + env(safe-area-inset-bottom,0px))}
+#msg{margin-bottom:6px}
+ul{list-style:none;padding:0}
+li{display:flex;gap:8px;border-top:1px solid var(--line);padding:6px 0}
+li button:first-child{flex:1;text-align:start;border:0}
+</style>
+</head>
+<body>
+<header>
+  <input id="q" type="search" placeholder="فتّش عن مكان" aria-label="فتّش عن مكان">
+  <button class="main" id="go">فتّش</button>
+  <button id="me">محلّي</button>
+</header>
+<div id="map"></div>
+<section>
+  <p id="msg" aria-live="polite">فتّش، أو اضغط على الخريطة عشان تحفظ مكان.</p>
+  <ul id="list"></ul>
+</section>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const $=id=>document.getElementById(id), say=t=>$('msg').textContent=t;
+const map=L.map('map').setView([15.6,32.53],6);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',{maxZoom:19,attribution:'© OpenStreetMap © CARTO'}).addTo(map);
+let saved=[];
+try{saved=JSON.parse(localStorage.getItem('places'))||[]}catch(e){}
+const store=()=>{try{localStorage.setItem('places',JSON.stringify(saved))}catch(e){say('ما قدرنا نحفظ في الجهاز دا.')}};
+let pin;
+function show(lat,lng,name){
+  if(pin)pin.remove();
+  const box=document.createElement('div'), t=document.createElement('p'), b=document.createElement('button');
+  t.textContent=name; b.textContent='احفظ المكان دا';
+  b.onclick=()=>{saved.push({lat,lng,name});store();draw();pin.closePopup();say('خلاص حفظنا المكان.')};
+  box.append(t,b);
+  pin=L.marker([lat,lng]).addTo(map).bindPopup(box).openPopup();
+}
+function draw(){
+  $('list').textContent='';
+  saved.forEach((p,i)=>{
+    const li=document.createElement('li'), a=document.createElement('button'), d=document.createElement('button');
+    a.textContent=p.name; a.onclick=()=>{map.setView([p.lat,p.lng],15);show(p.lat,p.lng,p.name)};
+    d.textContent='امسح'; d.onclick=()=>{saved.splice(i,1);store();draw()};
+    li.append(a,d); $('list').append(li);
+  });
+}
+async function search(){
+  const q=$('q').value.trim(); if(!q)return;
+  say('قاعدين نفتّش…');
+  try{
+    const c=map.getCenter();
+    const r=await fetch(`https://photon.komoot.io/api/?limit=1&lat=${c.lat}&lon=${c.lng}&q=${encodeURIComponent(q)}`);
+    if(!r.ok)throw 0;
+    const f=(await r.json()).features[0];
+    if(!f){say('ما لقينا المكان. جرّب أكتب معاه اسم المدينة.');return}
+    const [lng,lat]=f.geometry.coordinates, p=f.properties;
+    const name=[p.name,p.city,p.country].filter(Boolean).join('، ')||q;
+    map.setView([lat,lng],14); show(lat,lng,name); say(name);
+  }catch(e){say('التفتيش ما ظبط. شوف النت وجرّب تاني.')}
+}
+$('go').onclick=search;
+$('q').onkeydown=e=>{if(e.key==='Enter')search()};
+$('me').onclick=()=>{say('قاعدين نحدد محلّك…');map.locate({setView:true,maxZoom:16})};
+map.on('locationfound',e=>{show(e.latlng.lat,e.latlng.lng,'محلّي');say('دا محلّك هسي.')});
+map.on('locationerror',()=>say('ما قدرنا نحدد محلّك. أدّي المتصفح إذن الموقع.'));
+map.on('click',e=>show(e.latlng.lat,e.latlng.lng,prompt('اسم المكان شنو؟')||'مكان بدون إسم'));
+draw();
+</script>
+</body>
+</html>
